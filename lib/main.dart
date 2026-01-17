@@ -19,7 +19,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'YOLO Live Vision',
+      title: "Sunil's YOLO Detector",
       theme: ThemeData(primarySwatch: Colors.blue, useMaterial3: true),
       home: const YoloHome(),
     );
@@ -235,15 +235,17 @@ class _YoloHomeState extends State<YoloHome> {
     try {
       final threshold = _confidenceThreshold;
       const int numClasses = 80;
+      const double nmsThreshold = 0.4; // IoU threshold for NMS
       final List<Detection> detections = [];
 
+      // Collect all detections above threshold
       for (int i = 0; i < 2100; i++) {
         double bestScore = 0;
         int bestClass = -1;
 
-        // Find best class score
+        // Find best class score (original working approach)
         for (int c = 0; c < numClasses; c++) {
-          final double score = output[0][4 + c][i];
+          final double score = (output[0][4 + c][i] as num).toDouble();
           if (score > bestScore) {
             bestScore = score;
             bestClass = c;
@@ -253,7 +255,7 @@ class _YoloHomeState extends State<YoloHome> {
         // Only process if this detection passes threshold
         if (bestScore > threshold && bestClass >= 0 && bestClass < numClasses) {
           try {
-            // Get bbox coordinates safely
+            // Get bbox coordinates
             final double x = (output[0][0][i] as num).toDouble();
             final double y = (output[0][1][i] as num).toDouble();
             final double w = (output[0][2][i] as num).toDouble();
@@ -278,19 +280,67 @@ class _YoloHomeState extends State<YoloHome> {
         }
       }
 
-      // Sort by confidence
+      // Sort by confidence (highest first)
       detections.sort((a, b) => b.score.compareTo(a.score));
-      
-      debugPrint('Total detections found: ${detections.length}');
-      for (var det in detections.take(15)) {
-        debugPrint('Detection: ${det.label} - ${(det.score * 100).toStringAsFixed(1)}%');
+
+      // Apply Non-Maximum Suppression (NMS) to remove duplicate detections
+      final List<Detection> nmsDetections = [];
+      for (final detection in detections) {
+        bool keep = true;
+        for (final nmsDetection in nmsDetections) {
+          // Calculate IoU (Intersection over Union)
+          final iou = _calculateIoU(detection, nmsDetection);
+          if (iou > nmsThreshold) {
+            keep = false;
+            break;
+          }
+        }
+        if (keep) {
+          nmsDetections.add(detection);
+        }
       }
-      
-      return detections;
+
+      debugPrint('Detections (before NMS): ${detections.length}, (after NMS): ${nmsDetections.length}');
+      for (var det in nmsDetections) {
+        debugPrint('  ✓ ${det.label} - ${(det.score * 100).toStringAsFixed(1)}%');
+      }
+
+      return nmsDetections;
     } catch (e) {
       debugPrint('❌ Decode error: $e');
       return [];
     }
+  }
+
+  double _calculateIoU(Detection box1, Detection box2) {
+    // Convert center coordinates to corner coordinates
+    final x1_min = box1.x - box1.width / 2;
+    final y1_min = box1.y - box1.height / 2;
+    final x1_max = box1.x + box1.width / 2;
+    final y1_max = box1.y + box1.height / 2;
+
+    final x2_min = box2.x - box2.width / 2;
+    final y2_min = box2.y - box2.height / 2;
+    final x2_max = box2.x + box2.width / 2;
+    final y2_max = box2.y + box2.height / 2;
+
+    // Calculate intersection area
+    final xA = (x1_min > x2_min) ? x1_min : x2_min;
+    final yA = (y1_min > y2_min) ? y1_min : y2_min;
+    final xB = (x1_max < x2_max) ? x1_max : x2_max;
+    final yB = (y1_max < y2_max) ? y1_max : y2_max;
+
+    final interArea = ((xB - xA) > 0 && (yB - yA) > 0)
+        ? (xB - xA) * (yB - yA)
+        : 0.0;
+
+    // Calculate union area
+    final box1Area = box1.width * box1.height;
+    final box2Area = box2.width * box2.height;
+    final unionArea = box1Area + box2Area - interArea;
+
+    // Calculate IoU
+    return unionArea > 0 ? interArea / unionArea : 0.0;
   }
 
   @override

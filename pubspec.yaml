@@ -1,5 +1,5 @@
-name: yolo_offline_flutter
-description: Offline YOLOv8 Flutter app
+name: sunils_yolo_detector
+description: Sunil's YOLO Offline Detector - Real-time object detection
 publish_to: 'none'
 
 version: 1.0.0+1
